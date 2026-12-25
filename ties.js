@@ -37,15 +37,27 @@ function tieOdds(a, b) { // a before b in TIE_ORDER
   }
   const sum = w.reduce((x, y) => x + y, 0); return sum > .7 ? w.map(v => v * .7 / sum) : w; // nothing much is always possible
 }
-function tieRoll(a, b, t) { // decide what, if anything, these two are to each other
-  const w = tieOdds(a, b).map(v => v * Math.pow(.45, t.n || 0)); let r = R(), i = 0; for (; i < 8; i++) { if ((r -= w[i]) < 0) break; } t.n = (t.n || 0) + 1;
-  if (i === 8) { t.st = 'none'; t.at = S.m + 40 + ri(40); return; } t.st = TIE_ST[i]; t.m = S.m; t.ev = 0; delete t.from; if (i === 1 || i === 4) t.from = a; if (i === 2 || i === 5) t.from = b;
+// One pair of each kind in a whole game. Every pair's feelings are weighed against every other pair's, and only the strongest becomes a story.
+const TIE_COLS = { friends: [0], fan: [1, 2], rivals: [3], grudge: [4, 5], feud: [6], plot: [7] }, tieOne = () => tieBox().one || (tieBox().one = {}), tieFree = (st, k) => !tieOne()[st] || tieOne()[st] === k;
+function tieIntense(a, b, col) { // 0 to 1: how strongly these two feel it. What the people around them feel counts, and somebody with a story already is less likely to get another
+  const P = tiePull(a, b).P, warm = col <= 2, busy = tieLive().filter(o => [o.a, o.b].some(k => k === a || k === b)).length; return Math.pow(R(), 1 / (20 * tieOdds(a, b)[col] * (1 + Math.max(0, warm ? P : col === 3 || col === 7 ? 0 : -P)) * Math.pow(.35, busy)));
+}
+function tieChoose() { // every so often, the next kind of story finds its two people
+  const T = tieBox(); if (!T.due) { // a new game, or a save from when there could be many of each: keep the strongest
+    const L = tieLive(); L.forEach(o => { const c = TIE_COLS[o.t.st]; o.t.i = tieOdds(o.a, o.b)[c[1] && o.t.from === o.b ? c[1] : c[0]]; }); L.sort((x, y) => y.t.i - x.t.i).forEach(o => { if (tieFree(o.t.st, o.k)) tieOne()[o.t.st] = o.k; else tieEnd(o.t); });
+    const mix = l => l.sort(() => R() - .5); T.due = {}; let at = S.m + 8 + ri(8); mix(['friends', 'fan', 'rivals']).concat(mix(['grudge', 'plot', 'feud'])).forEach(st => { if (tieOne()[st]) return; T.due[st] = at; at += 12 + ri(9); }); }
+  const st = Object.keys(T.due).find(st => !tieOne()[st] && S.m >= T.due[st]); if (!st) return; const C = tieCast(); let best = null;
+  for (let i = 0; i < C.length; i++) for (let j = i + 1; j < C.length; j++) { const k = tieKey(C[i], C[j]), [a, b] = k.split(' '), t = T.p[k]; if (t && t.st !== '?' && t.st !== 'none') continue; TIE_COLS[st].forEach(col => { const v = tieIntense(a, b, col); if (!best || v > best.v) best = { a, b, k, col, v }; }); }
+  if (best) { tieOne()[st] = best.k; const t = T.p[best.k] = { st: '?', i: best.v }; tieRoll(best.a, best.b, t, best.col); }
+}
+function tieRoll(a, b, t, i) { // these two are now this to each other
+  t.st = TIE_ST[i]; t.m = S.m; t.ev = 0; delete t.from; if (i === 1 || i === 4) t.from = a; if (i === 2 || i === 5) t.from = b;
   if (tieKind(a) === 'inv' && tieKind(b) === 'inv') t.first = S.inv[a].since <= S.inv[b].since ? a : b; if (t.st === 'plot') t.due = S.m + 6 + ri(9); else tieTell(a, b, t);
 }
 // ---- how they show it ----
 const TIE_NICE = {
   money: [n => `does ${n}'s expense forms without being asked`, n => `explained compound interest to ${n}, who had asked`], rangers: [n => `saves ${n} a seat on the morning patrol`, n => `lent ${n} the good binoculars`], vet: [n => `lets ${n} hold the smallest hatchlings`, n => `named a hatchling after ${n}`],
-  press: [n => `gets ${n}'s good side into every photograph`, n => `put ${n} on the front of the staff newsletter`], guy: [n => `fixed ${n}'s desk lamp. It's now extremely bright`, n => `gave ${n} a key that opens most things`], raptor: [n => `brings ${n} coffee, and most of it is still in the cup`, n => `waved at ${n} from across the park, for quite a while`],
+  press: [n => `gets ${n}'s good side into every photograph`, n => `put ${n} on the front of the staff newsletter`], guy: [n => `fixed ${n}'s desk lamp. It's now extremely bright`, n => `gave ${n} a key that opens most things`], raptor: [n => `brings ${n} coffee, and most of it is still in the cup`, n => `learned how ${n} takes coffee, and has got it right once`],
   stone: [n => `mails ${n} rocks. Good ones`, n => `showed ${n} his favorite fossil. It took two hours`], fern: [n => `sent ${n} a plant that can't be killed`, n => `is teaching ${n} the Latin names of the weeds`], max: [n => `worked out ${n}'s odds and kept them to himself, which is kind, for him`, n => `told ${n} they were statistically unlikely, and meant it warmly`],
   sewell: [n => `reads ${n}'s contracts for free. He says that's never happened before`, n => `shook ${n}'s hand, and didn't wipe his own afterwards`], toby: [n => `made ${n} a card with a Stegosaurus on it`, n => `saved ${n} half a sandwich`], rival: [n => `sends ${n} fruit baskets with his own face on the ribbon`, n => `offered ${n} a job, a car and a small lake`]
 };
@@ -56,11 +68,13 @@ const TIE_MEAN = {
   sewell: [n => `has sent ${n} a letter. It has footnotes`, n => `asked ${n} to put that in writing. All of it`], toby: [n => `keeps correcting ${n}'s dinosaur facts. In front of people`, n => `drew ${n} as a Compsognathus. A small one`], rival: [n => `put ${n}'s face on a dartboard in his lobby, and mailed a picture of it`, n => `bought the billboard outside ${n}'s window`]
 };
 const TIE_HABIT = { money: 'hums while he counts', rangers: 'whistles on the radio', vet: 'leaves her boots in the corridor', press: 'says "going forward"', guy: 'borrows things and gives back different things', raptor: 'says sorry to doors', stone: 'gets dust on everything', fern: 'talks to the plants and waits for an answer', max: 'says "interesting" when something breaks', sewell: 'reads the small print out loud', toby: 'asks "why" eleven times in a row', rival: 'breathes' };
+const TIE_OVER_WHAT = ['terrible jokes', 'fishing', 'a very long game of chess', 'crosswords', 'soup']; // what two friends have in common
+const TIE_SKILL = { money: 'making a dollar last', rangers: 'staying calm around things with teeth', vet: 'understanding animals', press: 'handling reporters', guy: 'fixing machines', raptor: 'getting away from things quickly', stone: 'reading rocks', fern: 'growing things', max: 'arithmetic', sewell: 'reading the small print', toby: 'dinosaur facts', rival: 'selling tickets' }; // what an admirer admires: always the work
 const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 const TIE_OVER = ['who makes the better coffee', 'a chess game that has lasted a month', 'whose part of the park has the better numbers', 'who can name more dinosaurs', 'the island\'s only good stapler', 'a crossword'];
 function tieTell(a, b, t) { // nobody announces anything. People just start behaving differently, and somebody notices
-  const A = tieN(a), B = tieN(b), f = t.from, o = f === a ? b : a, F = tieN(f), O = tieN(o), n9 = t.v = t.v == null ? ri(2) : 1 - t.v, v = k => TIE_NICE[k][n9], w = k => TIE_MEAN[k][n9], was = !t.told && t.first && t.first === (f || t.first) ? ` ${tieN(t.first)} was here first, and mentions it.` : ''; if (t.st === 'rivals' && !t.over) t.over = pick(TIE_OVER);
-  const s = t.st === 'friends' ? ((t.s = t.s == null ? ri(2) : n9 ? t.s : 1 - t.s) ? `${A} ${v(a)(B)}.` : `${B} ${v(b)(A)}.`) : t.st === 'fan' ? `${F} ${v(f)(O)}.${t.told ? '' : ` ${O} hasn't noticed.`}` : t.st === 'rivals' ? (t.told ? `${A} and ${B} are still competing over ${t.over}. Each of them says they're winning.` : `${A} and ${B} have started competing over ${t.over}. Nobody remembers who started it.${was}`)
+  if (t.st === 'none' || (t.tells || 0) >= 2) return; t.tells = (t.tells || 0) + 1; /* twice at most, and never the same words */ const first = !t.told, A = tieN(a), B = tieN(b), f = t.from, o = f === a ? b : a, F = tieN(f), O = tieN(o), n9 = t.v = t.v == null ? ri(2) : 1 - t.v, v = k => TIE_NICE[k][n9], w = k => TIE_MEAN[k][n9], was = !t.told && t.first && t.first === (f || t.first) ? ` ${tieN(t.first)} was here first, and mentions it.` : ''; if (t.st === 'rivals' && !t.over) t.over = pick(TIE_OVER);
+  const s = t.st === 'friends' ? ((t.s = t.s == null ? ri(2) : n9 ? t.s : 1 - t.s) ? `${A} ${v(a)(B)}.` : `${B} ${v(b)(A)}.`) + (first ? ` They've become good friends, mostly over ${pick(TIE_OVER_WHAT)}.` : '') : t.st === 'fan' ? (first ? `${F} has decided that ${O} is the best there is at ${TIE_SKILL[o]}, and wants to be that good one day. ${F} has started taking notes.` : `${F} asked ${O} for advice again, about ${TIE_SKILL[o]}. The notebook is nearly full, and ${F}'s own work is getting better.`) : t.st === 'rivals' ? (t.told ? `${A} and ${B} are still competing over ${t.over}. Each of them says they're winning.` : `${A} and ${B} have started competing over ${t.over}. Nobody remembers who started it.${was}`)
     : t.st === 'grudge' ? `${F} ${w(f)(O)}.${t.told ? '' : ` ${O} has no idea why.`}${was}` : `${A} ${w(a)(B)}. ${B} ${w(b)(A)}.${was}`;
   t.told = 1; news('press', s, t.st === 'feud');
 }
@@ -77,15 +91,14 @@ function tiesWork() { // every month, quietly
   TIE_PULL = TIE_PULL0 * (1 + 2 * drama());
   if (S.noTies) return; const T = tieBox(), C = tieCast(); T.sore = T.sore.filter(s => s.till > S.m);
   Object.keys(T.p).forEach(k => { const [a, b] = k.split(' '); if (!C.includes(a) || !C.includes(b)) delete T.p[k]; }); if (T.club && !T.club.every(k => C.includes(k))) T.club = null; if (T.heart && !C.includes(T.heart)) T.heart = null;
-  for (let i = 0; i < C.length; i++) for (let j = i + 1; j < C.length; j++) { const k = tieKey(C[i], C[j]), [a, b] = k.split(' '), ii = tieKind(a) === 'inv', jj = tieKind(b) === 'inv'; let t = T.p[k]; if (!t) t = T.p[k] = { st: '?', at: S.m + (ii && jj ? 2 + ri(10) : ii || jj ? 4 + ri(20) : 8 + ri(50)) }; if ((t.st === '?' || t.st === 'none') && S.m >= t.at) tieRoll(a, b, t); }
-  tieLive().forEach(({ a, b, t }) => { if (t.end && S.m >= t.end) tieEnd(t); else if (!t.end && t.st !== 'plot' && (t.st === 'friends' || t.st === 'fan' ? S.m - t.m > 48 && R() < .013 : S.m - t.m > 30 && R() < .03)) t.end = S.m + 1; });
+  tieChoose();
   petsWork(); tieSpread(); if (R() < .12) { const Q9 = tieLive().filter(o => o.t.st !== 'plot' && S.m - o.t.m > 5); const mine = C.filter(k => petOf(k) && S.m - petOf(k).m > 5); if (mine.length && (!Q9.length || R() < .4)) { const k = pick(mine); petTell(k, petOf(k)); } else if (Q9.length) { const o = pick(Q9); tieTell(o.a, o.b, o.t); } } // now and then it shows again
   S.mods = S.mods.filter(m => !m.tie); const put = (k, f) => { if (Math.abs(f - 1) > .0005) S.mods.push({ k, f, till: S.m + 1, tie: 1 }); }, M = k => C.includes(k) ? tieMood(k) : 0;
   /* moods no longer nudge anybody's department out of sight. What people feel shows in what they do, and in investors' goodwill, which is on the page */
   holders().forEach(k => { const m = M(k); if (m) feel(k, .25 * m); });
   tieQuiet();
 }
-const tieEnd = t => { t.st = 'none'; t.at = S.m + 24 + ri(24); delete t.from; delete t.end; delete t.due; t.known = 0; delete t.told; delete t.over; }, tieSet = (t, st, from) => { delete t.told; t.st = st; t.m = S.m; t.ev = 0; t.known = 1; delete t.end; delete t.due; if (from) t.from = from; else delete t.from; };
+const tieEnd = t => { t.st = 'none'; t.at = S.m + 24 + ri(24); delete t.from; delete t.end; delete t.due; t.known = 0; delete t.told; delete t.tells; delete t.over; }, tieSet = (t, st, from) => { const k = Object.keys(tieBox().p).find(k => tieBox().p[k] === t); if (k && !tieFree(st, k)) return tieEnd(t); /* that story belongs to two other people */ if (k) tieOne()[st] = k; delete t.told; delete t.tells; t.st = st; t.m = S.m; t.ev = 0; t.known = 1; delete t.end; delete t.due; if (from) t.from = from; else delete t.from; };
 // ---- people and dinosaurs. The same idea, but one-sided: we only ever hear the person's half of it ----
 // It can be a kind that's in the park or one that isn't yet. Most people take to some animal or other, mildly, and it passes.
 // How strongly is a number from 0 to 1, and it is nearly always small. A feeling strong enough to put money or a promise behind is rare.
@@ -102,11 +115,11 @@ function petPick(who, st) { // which kind. Some people have a type
   let r = R() * L.reduce((a, k) => a + w2(k), 0); return L.find(k => (r -= w2(k)) < 0) || L[0];
 }
 const PET_SAY = { // [when it lives here, when it doesn't]. N is the person, D the kind
-  adore: [[(N, D) => `${N} eats lunch at the ${D} fence every day, and shares it.`, (N, D) => `${N} has started saying good morning to the ${D}. It has started looking up.`], [(N, D) => `${N} has a picture of ${petA(D)} on the wall, and sighs at it.`, (N, D) => `${N} asked again whether we're getting ${petA(D)}. That's nine times.`]],
+  adore: [[(N, D) => `${N} eats lunch at the ${D} fence every day, and shares it.`, (N, D) => `${N} has started saying good morning to the ${D}. It has started looking up.`], [(N, D) => `${N} has a picture of ${petA(D)} on the wall, with the measurements written on it.`, (N, D) => `${N} asked again whether we're getting ${petA(D)}. That's nine times.`]],
   fear: [[(N, D) => `${N} takes the long way round, to keep clear of the ${D}.`, (N, D) => `${N} says the ${D} was looking. It may have been.`], [(N, D) => `${N} read a book about the ${D}, and hasn't slept properly since.`, (N, D) => `${N} asked, casually, whether we're ever getting ${petA(D)}. It wasn't casual.`]],
   grudge: [[(N, D) => `${N} and the ${D} had another staring contest. The ${D} won.`, (N, D) => `The ${D} has ${N}'s hat. It isn't the first hat.`], [(N, D) => `${N} made a short speech at lunch about what's wrong with the ${D}. Nobody had asked.`, (N, D) => `${N} has crossed the ${D} out of the staff dinosaur book. In pen.`]],
   suspect: [[(N, D) => `${N} is sitting by the ${D} fence with a notebook again. The ${D} is sitting on the other side.`, (N, D) => `${N} says the ${D} has been counting the keepers. ${N} has been counting them back.`], []],
-  rival: { adore: [(N, D) => `${N} has sent the ${D} flowers. Again.`, (N, D) => `A man with binoculars has been watching the ${D} from a boat. The boat says SKIMP on the side.`], fear: [(N, D) => `${N}'s blimp now goes the long way round the ${D}.`, (N, D) => `${N} has cancelled his visit. Somebody told him about the ${D}.`], grudge: [(N, D) => `${N} told a newspaper that the ${D} is "overrated."`, (N, D) => `${N}'s lawyers have written to the ${D}. It ate the letter.`] }
+  rival: { adore: [(N, D) => `${N} has sent the ${D} a ham, with his card. Again.`, (N, D) => `A man with binoculars has been watching the ${D} from a boat. The boat says SKIMP on the side.`], fear: [(N, D) => `${N}'s blimp now goes the long way round the ${D}.`, (N, D) => `${N} has cancelled his visit. Somebody told him about the ${D}.`], grudge: [(N, D) => `${N} told a newspaper that the ${D} is "overrated."`, (N, D) => `${N}'s lawyers have written to the ${D}. It ate the letter.`] }
 };
 const PET_MILD = { // a passing interest
   adore: [[(N, D) => `${N} stopped at the ${D} paddock on the way past, and stayed a minute.`, (N, D) => `${N} says the ${D} is "rather good."`], [(N, D) => `${N} was reading about the ${D} at lunch.`, (N, D) => `${N} mentioned the ${D} again. That's twice.`]],
@@ -118,7 +131,8 @@ const PET_WILD = { // it has taken over
   adore: [(N, D) => `${N} has moved a desk to the ${D} paddock, and works there now.`, (N, D) => `${N} has drawn up plans for ${petA(D)} paddock, with measurements, and left them on your desk.`], fear: [(N, D) => `${N} won't come to the island on days the ${D} is fed.`, (N, D) => `${N} checks every ferry for ${petA(D)}. There has never been one.`],
   grudge: [(N, D) => `${N} has written the ${D} a letter of complaint. It's eleven pages.`, (N, D) => `${N} has started a petition against the ${D}. It has one name on it.`], suspect: [(N, D) => `${N} has put a second padlock on the ${D} gate, and kept the key.`, null]
 };
-function petTell(who, p) { const i = p.v = p.v == null ? ri(2) : 1 - p.v, h = petHome(p) ? 0 : 1, t = petTier(p), W = t === 2 && i && PET_WILD[p.st][h], L = t === 0 ? PET_MILD[p.st][who === 'rival' ? 0 : h] : who === 'rival' ? PET_SAY.rival[p.st] : PET_SAY[p.st][h], f = W || (L && L[i]); if (f) news('press', f(tieN(who), petName(p.k))); }
+function petTell(who, p) { // only the strongest feeling of each sort is news, and no line is used twice in a game
+  if (tieCast().some(k => k !== who && petOf(k) && petOf(k).st === p.st && petOf(k).i > p.i)) return; const h = petHome(p) ? 0 : 1, t = petTier(p), U = tieBox().said || (tieBox().said = {}), id = i => [who === 'rival' && t ? 'rival' : '', p.st, h, t, i].join(' '), i0 = p.v == null ? ri(2) : 1 - p.v, i = [i0, 1 - i0].find(i => !U[id(i)]); if (i == null) return; U[id(i)] = 1; p.v = i; const W = t === 2 && i && PET_WILD[p.st][h], L = t === 0 ? PET_MILD[p.st][who === 'rival' ? 0 : h] : who === 'rival' ? PET_SAY.rival[p.st] : PET_SAY[p.st][h], f = W || (L && L[i]); if (f) news('press', f(tieN(who), petName(p.k))); }
 const petMood = k => { const p = petOf(k); if (!p) return 0; const here = !!petHome(p), v = p.st === 'adore' ? (here ? .6 : 0) : p.st === 'fear' ? (here ? (p.calm ? -.3 : -.7) : 0) : p.st === 'grudge' ? (here ? -.3 : 0) : .2; return v * (tieInv(k) ? 1.6 : 1) * p.i * 1.15; };
 function petsWork() { // every month, quietly
   const T = tieBox(), C = tieCast(), P = T.pet || (T.pet = {}); if (T.petV !== 2) { T.petV = 2; Object.keys(P).forEach(k => { if (P[k].no) delete P[k]; else if (P[k].st && P[k].i == null) P[k].i = .85; }); } Object.keys(P).forEach(k => { if (!C.includes(k)) delete P[k]; });
@@ -143,7 +157,7 @@ function petsWork() { // every month, quietly
 }
 const PET_CATCH = .016, PET_EGG = .002;
 // ---- the park answers back. What happens to an animal changes how the people who care about it feel about each other ----
-function tieTurn(x, y, st, from) { const C = tieCast(); if (x === y || !C.includes(x) || !C.includes(y)) return false; const k = tieKey(x, y), [a, b] = k.split(' '), T = tieBox(), t = T.p[k] || (T.p[k] = { st: 'none', n: 1 }); if (t.st === 'plot' || t.st === 'feud' || (t.st === st && t.from === from)) return false;
+function tieTurn(x, y, st, from) { const C = tieCast(); if (x === y || !C.includes(x) || !C.includes(y)) return false; const k = tieKey(x, y), [a, b] = k.split(' '), T = tieBox(), t = T.p[k] || (T.p[k] = { st: 'none', n: 1 }); if (t.st === 'plot' || t.st === 'feud' || (t.st === st && t.from === from) || !tieFree(st, k)) return false;
   if (st === 'grudge' && tieKind(a) === 'kin' && tieKind(b) === 'kin' && R() > .4) return false; tieSet(t, st, from); t.known = 0; tieTell(a, b, t); return true; }
 function tieLost(b, why) { // one of them has died
   if (S.noTies || !S.ties) return; tieCast().forEach(who => { const p = petOf(who); if (!p || p.k !== b.k || p.st !== 'adore' || p.i < .25) return; const N = tieN(who), D = petName(b.k);
@@ -167,9 +181,8 @@ function tiePull(a, b) { // how hard everything else is pushing these two togeth
 function tieSpread() { // every month, quietly
   const T = tieBox(), C = tieCast(); for (let i = 0; i < C.length; i++) for (let j = i + 1; j < C.length; j++) { const k = tieKey(C[i], C[j]), [a, b] = k.split(' '), t = T.p[k]; if (!t || t.st === 'plot' || t.end) continue; const o = tiePull(a, b), P = o.P, n = Math.abs(P); if (n < .3) continue;
     const soft = tieKind(a) === 'kin' && tieKind(b) === 'kin', r = R(), A = tieN(a), B = tieN(b), sg = tieSg(a, b), open = t.st === '?' || t.st === 'none';
-    if (open && P > 0) { if (r < TIE_PULL * n) { tieSet(t, R() < .75 ? 'friends' : 'fan', 0); if (t.st === 'fan') t.from = o.via && R() < .5 ? pick([a, b]) : pick([a, b]); t.known = 0; t.why = o.via || o.foe || o.pet; tieUp('drawn'); if (o.pet && !o.via && !o.foe) news('press', `${A} and ${B} keep turning up at the ${petName(o.pet)} ${petCamp(petOf(a)) > 0 ? 'fence at the same time, and have started bringing two coffees' : 'meeting to say the same thing, and have started sitting together'}.`); else tieTell(a, b, t); } }
-    else if (open) { if (r < TIE_PULL * n * (soft ? .35 : 1)) { const from = C.some(c => tieSg(a, c) > 0 && tieSg(c, b) < 0) ? a : C.some(c => tieSg(b, c) > 0 && tieSg(c, a) < 0) ? b : pick([a, b]); tieSet(t, 'grudge', from); t.known = 0; tieUp('pushed'); if (o.pet && n <= 2 && petOf(a) && petOf(b)) news('press', `${A} and ${B} had words about the ${petName(o.pet)}. It was a short conversation, and it has had several sequels.`); else tieTell(a, b, t); } }
-    else if (sg > 0 && P < 0) { if (r < TIE_PULL * 1.5 * n) { tieUp('cooled'); news('press', `${A} and ${B} don't have lunch together any more. Nobody has said why.`); tieEnd(t); t.at = S.m + 30 + ri(30); } }
+    if (open) continue; /* new ties only come from tieChoose, which counts this pull */
+    if (sg > 0 && P < 0) { if (r < TIE_PULL * 1.5 * n) { tieUp('cooled'); news('press', `${A} and ${B} don't have lunch together any more. Nobody has said why.`); tieEnd(t); t.at = S.m + 30 + ri(30); } }
     else if (sg < 0 && P > 0) { if (r < TIE_PULL * 2 * n) { tieUp('mended'); news('press', o.foe ? `${A} and ${B} were seen laughing together in the canteen. They were talking about ${tieN(o.foe)}.` : o.via ? `${tieN(o.via)} sat ${A} and ${B} at the same table and went away. They were still there an hour later.` : `${A} and ${B} were found at the ${petName(o.pet)} fence together, not arguing.`); if (o.foe || !o.via) { tieSet(t, 'friends'); t.known = 0; t.told = 1; } else { tieEnd(t); t.at = S.m + 30 + ri(30); } } }
     else if (t.st === 'grudge' && P <= -1.5 && !soft && r < TIE_PULL * n) { tieSet(t, 'feud'); t.known = 0; tieUp('worse'); tieTell(a, b, t); }
   }
@@ -243,7 +256,7 @@ const TIE_EV = {
   },
   fan(a, b, t) {
     const f = t.from, o = f === a ? b : a, F = tieN(f), O = tieN(o);
-    return { from: tieTeller(a, b), title: `${F} has a question`, text: `${F} would like to spend a whole day following ${O} around, to see how it's done. ${F} has brought a notebook. ${O} doesn't know yet.`, choices: [
+    return { from: tieTeller(a, b), title: `${F} wants to learn`, text: `${F} thinks ${O} is the best there is at ${TIE_SKILL[o]}, and would like a day of lessons. ${F} has brought a notebook. Nobody has asked ${O} yet.`, choices: [
       { label: 'Why not?', note: `${F} will be thrilled`, go() { tieSore(f, .6, 10); if (tieInv(f)) feel(f, 8); if (R() < .3) { tieSore(o, -.5, 6); return `${F} asked a hundred and forty questions before lunch. ${O} is hiding in the generator building, and needs a few days.`; } tieSore(o, .5, 10); return `${O} pretended to mind for about an hour. By the afternoon ${O} was explaining everything twice, in case ${F} had missed some.`; } },
       { label: 'Better not', note: `${F} will be disappointed`, go() { tieSore(f, -.5, 6); if (tieInv(f)) feel(f, -4); return `${F} took it well, and has put the notebook away. For now.`; } }] };
   }

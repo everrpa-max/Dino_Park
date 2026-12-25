@@ -251,7 +251,7 @@ function query(p) {
 }
 
 // ---- the office ----
-const PAGES = { accounts: 'Accounts', market: 'Tickets', policy: 'Risk', loans: 'Loans', investors: 'Investors', news: 'News', rival: 'Rival', hands: 'Pitch in', rank: 'Rankings' };
+const PAGES = { accounts: 'Accounts', market: 'Tickets', policy: 'Risk', investors: 'Investors', loans: 'Loans', news: 'News', rival: 'Rival', hands: 'Pitch in', rank: 'Rankings' };
 function office(p) {
   head(p, 'Office'); econSays(p); const ks = Object.keys(PAGES).filter(k => subOpen('office', k)); if (!ks.includes(page)) page = 'accounts'; const s = el('div', 'tabs' + (ks.length > 3 ? ' t4' : '')); if (ks.length > 1) ks.forEach(k => s.append(btn(k === 'rival' && S.rv.met >= 0 ? skimp() : PAGES[k], () => { page = k; panel(); }, page === k ? 'on' : ''))); p.append(s); OFFICE[page](p);
 }

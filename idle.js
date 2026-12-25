@@ -36,6 +36,7 @@ function idleLoan(o) { // Uncle Econ on waiting for cash you could borrow
     `A ${o.l.name.toLowerCase()} of ${short(o.l.sum)} would let us build it now. The repayments are ${short(o.p)} a month. The ${D} would bring in about ${short(o.gain)} a month after costs. It pays its own loan, with ${short(o.gain - o.p)} a month to spare.`,
     `Every month we wait is ${short(o.gain)} it isn't making. ${eta && eta <= 60 ? 'Over the wait' : 'Over five years'}, that's about ${short(waitCost)}. Borrowing to build something that earns more than the loan costs isn't reckless. Borrowing to buy dinner is.`], choices: [
     { label: `Take the ${o.l.name.toLowerCase()}`, note: `Brings in ${short(o.l.sum)} now. ${short(o.p)} a month for ${o.l.months / 12} years. Opens Exhibits`, go() { if (!borrow(o.l)) return 'The bank has changed its mind. He is ringing a different bank.'; HOOK.goTo('exhibits'); } },
+    ...(typeof subOpen === 'function' && subOpen('office', 'investors') && !pitchWait() ? [{ label: 'Pitch the investors instead', note: 'Nothing to pay back. Opens Investors', go() { HOOK.goTo('office', 'investors'); } }] : []),
     { label: 'Keep saving', note: 'No change', go() { return 'He has written the monthly figure on a sticky note and stuck it to your door.'; } }] });
   return true;
 }
